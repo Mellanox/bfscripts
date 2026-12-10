@@ -1,15 +1,13 @@
-#
-# Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-#
 # Tag every push to master as <spec Version>-<N> so UBS builds it (RM #5496199).
 #
 # N counts up per Version. It continues from the highest build number already
 # used for that Version, including the older tag styles "v<ver>-<N>" and
 # "<pkg>-<ver>-<N>", so a build number is never reused.
 #
-# Only the current tip of master is tagged. If master has moved on by the time
-# a run starts, that run skips and the run for the newer push tags it instead,
-# so a newer commit always gets a higher N than an older one.
+# Every run tags the current tip of master, whichever push started it, and
+# reads Version from the tip's spec. Only the tip is ever tagged, so a newer
+# commit always gets a higher N than an older one, and whichever run is left
+# after GitHub drops waiting runs still tags the latest commit.
 name: UBS auto-tag
 
 on:
@@ -20,9 +18,9 @@ on:
 permissions:
   contents: write
 
-# Runs one at a time, oldest push first. GitHub keeps at most one run waiting
-# and drops older waiting runs; that is fine, because the newest push always
-# runs and its tag covers the commits before it.
+# Runs one at a time. GitHub keeps at most one run waiting and drops older
+# waiting runs (a re-run of an old run can also take that slot); that is fine,
+# because the run that is left tags whatever master's tip is when it starts.
 concurrency:
   group: ubs-auto-tag
   cancel-in-progress: false
@@ -46,20 +44,10 @@ jobs:
         run: |
           set -euo pipefail
 
-          version=$(awk '/^Version:/ { sub(/\r$/, "", $2); print $2; exit }' "$SPEC")
-          if [ -z "$version" ]; then
-            echo "::error::No Version: line in $SPEC"
-            exit 1
-          fi
-          if ! git check-ref-format "refs/tags/${version}-1"; then
-            echo "::error::Version '$version' in $SPEC is not valid in a git tag name"
-            exit 1
-          fi
-
-          # True if $GITHUB_SHA already has a "<version>-<digits>" tag.
+          # True if $target already has a "<version>-<digits>" tag.
           already_tagged() {
             local t n
-            for t in $(git tag --points-at "$GITHUB_SHA"); do
+            for t in $(git tag --points-at "$target"); do
               n=${t#"${version}-"}
               if [ "$n" != "$t" ] && [[ $n =~ ^[0-9]+$ ]]; then
                 return 0
@@ -85,20 +73,31 @@ jobs:
           for attempt in 1 2 3 4 5; do
             git fetch --quiet --force --tags origin "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}"
 
-            tip=$(git rev-parse "origin/${BRANCH}")
-            if [ "$tip" != "$GITHUB_SHA" ]; then
-              echo "$GITHUB_SHA is not the current tip of $BRANCH ($tip); only the tip is tagged."
-              exit 0
+            # Always tag the current tip, not just the commit that started this run.
+            target=$(git rev-parse "origin/${BRANCH}")
+            if [ "$target" != "$GITHUB_SHA" ]; then
+              echo "This run was started for $GITHUB_SHA; $BRANCH is now at $target, tagging that."
             fi
+
+            version=$(git show "${target}:${SPEC}" | awk '/^Version:/ && v == "" { sub(/\r$/, "", $2); v = $2 } END { print v }')
+            if [ -z "$version" ]; then
+              echo "::error::No Version: line in $SPEC at $target"
+              exit 1
+            fi
+            if ! git check-ref-format "refs/tags/${version}-1"; then
+              echo "::error::Version '$version' in $SPEC at $target is not valid in a git tag name"
+              exit 1
+            fi
+
             if already_tagged; then
-              echo "$GITHUB_SHA is already tagged for $version; nothing to do."
+              echo "$target is already tagged for $version; nothing to do."
               exit 0
             fi
 
             tag="${version}-$(next_n)"
-            git tag "$tag" "$GITHUB_SHA"
+            git tag "$tag" "$target"
             if git push origin "refs/tags/${tag}"; then
-              echo "::notice::Tagged $GITHUB_SHA as $tag"
+              echo "::notice::Tagged $target as $tag"
               exit 0
             fi
 
