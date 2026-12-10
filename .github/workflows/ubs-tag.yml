@@ -1,0 +1,111 @@
+#
+# Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+#
+# Tag every push to master as <spec Version>-<N> so UBS builds it (RM #5496199).
+#
+# N counts up per Version. It continues from the highest build number already
+# used for that Version, including the older tag styles "v<ver>-<N>" and
+# "<pkg>-<ver>-<N>", so a build number is never reused.
+#
+# Only the current tip of master is tagged. If master has moved on by the time
+# a run starts, that run skips and the run for the newer push tags it instead,
+# so a newer commit always gets a higher N than an older one.
+name: UBS auto-tag
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Runs one at a time, oldest push first. GitHub keeps at most one run waiting
+# and drops older waiting runs; that is fine, because the newest push always
+# runs and its tag covers the commits before it.
+concurrency:
+  group: ubs-auto-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    # A push that deletes master has no commit to tag.
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Create and push tag
+        env:
+          SPEC: mlxbf-bfscripts.spec
+          PKG: mlxbf-bfscripts
+          BRANCH: master
+        run: |
+          set -euo pipefail
+
+          version=$(awk '/^Version:/ { sub(/\r$/, "", $2); print $2; exit }' "$SPEC")
+          if [ -z "$version" ]; then
+            echo "::error::No Version: line in $SPEC"
+            exit 1
+          fi
+          if ! git check-ref-format "refs/tags/${version}-1"; then
+            echo "::error::Version '$version' in $SPEC is not valid in a git tag name"
+            exit 1
+          fi
+
+          # True if $GITHUB_SHA already has a "<version>-<digits>" tag.
+          already_tagged() {
+            local t n
+            for t in $(git tag --points-at "$GITHUB_SHA"); do
+              n=${t#"${version}-"}
+              if [ "$n" != "$t" ] && [[ $n =~ ^[0-9]+$ ]]; then
+                return 0
+              fi
+            done
+            return 1
+          }
+
+          # Highest N among "<version>-N", "v<version>-N" and "<pkg>-<version>-N", plus 1.
+          next_n() {
+            local max=0 t p n
+            for t in $(git tag -l); do
+              for p in "" "v" "${PKG}-"; do
+                n=${t#"${p}${version}-"}
+                if [ "$n" != "$t" ] && [[ $n =~ ^[0-9]+$ ]] && (( 10#$n > max )); then
+                  max=$(( 10#$n ))
+                fi
+              done
+            done
+            echo $(( max + 1 ))
+          }
+
+          for attempt in 1 2 3 4 5; do
+            git fetch --quiet --force --tags origin "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}"
+
+            tip=$(git rev-parse "origin/${BRANCH}")
+            if [ "$tip" != "$GITHUB_SHA" ]; then
+              echo "$GITHUB_SHA is not the current tip of $BRANCH ($tip); only the tip is tagged."
+              exit 0
+            fi
+            if already_tagged; then
+              echo "$GITHUB_SHA is already tagged for $version; nothing to do."
+              exit 0
+            fi
+
+            tag="${version}-$(next_n)"
+            git tag "$tag" "$GITHUB_SHA"
+            if git push origin "refs/tags/${tag}"; then
+              echo "::notice::Tagged $GITHUB_SHA as $tag"
+              exit 0
+            fi
+
+            echo "Pushing $tag failed (attempt $attempt); retrying with fresh tags."
+            git tag -d "$tag" >/dev/null
+            sleep $(( attempt * 5 ))
+          done
+
+          echo "::error::Could not push a tag after 5 attempts"
+          exit 1
