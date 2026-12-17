@@ -13,7 +13,11 @@ Source: mlxbf-bfscripts-%{version}.tar.gz
 
 BuildRequires: systemd-rpm-macros
 BuildRequires: python3-devel
+%if 0%{?suse_version}
+BuildRequires: python-rpm-macros
+%else
 BuildRequires: /usr/bin/pathfix.py
+%endif
 
 Requires: mlxbf-bootctl
 # Note: mlxbf-bootimages is provided by mlxbf-aarch64-firmware on Fedora.
@@ -21,7 +25,11 @@ Requires: mlxbf-bootctl
 Recommends: mlxbf-bootimages
 Requires: bash
 Requires: python3
+%if 0%{?suse_version}
+Requires: grub2
+%else
 Requires: grub2-tools
+%endif
 Requires: dosfstools
 Requires: e2fsprogs
 Requires: efibootmgr
@@ -37,7 +45,11 @@ Useful scripts for managing Mellanox BlueField hardware.
 
 %prep
 %setup
+%if 0%{?suse_version}
+%python3_fix_shebang_path mlx-mkbfb
+%else
 pathfix.py -pni "%{__python3} %{py3_shbang_opts}" mlx-mkbfb
+%endif
 
 %build
 exit 0
