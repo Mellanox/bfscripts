@@ -154,7 +154,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Dump BlueField platform secure boot status information.")
     options = parser.parse_args()
 
-    bf_chip = subprocess.check_output(["bffamily", "--chip"], text=True).strip()
+    bf_chip = subprocess.check_output(["bffamily", "--chip"], universal_newlines=True).strip()
 
     script_name = Path(sys.argv[0]).name
 
