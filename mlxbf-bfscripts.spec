@@ -12,16 +12,26 @@ BuildArch: noarch
 Source: mlxbf-bfscripts-%{version}.tar.gz
 
 BuildRequires: systemd-rpm-macros
+%if 0%{?sle_version} == 150700 && !0%{?is_opensuse}
+BuildRequires: python311-devel
+%else
 BuildRequires: python3-devel
 BuildRequires: /usr/bin/pathfix.py
+%endif
 
 Requires: mlxbf-bootctl
 # Note: mlxbf-bootimages is provided by mlxbf-aarch64-firmware on Fedora.
 # Not required on BlueField-4; kept as a weak dependency for BF1/BF2/BF3.
 Recommends: mlxbf-bootimages
 Requires: bash
+# bfrec checks for python3 before verifying BFB signatures.
 Requires: python3
+%if 0%{?sle_version} == 150700 && !0%{?is_opensuse}
+Requires: python311
+Requires: grub2
+%else
 Requires: grub2-tools
+%endif
 Requires: dosfstools
 Requires: e2fsprogs
 Requires: efibootmgr
@@ -37,7 +47,13 @@ Useful scripts for managing Mellanox BlueField hardware.
 
 %prep
 %setup
+%if 0%{?sle_version} == 150700 && !0%{?is_opensuse}
+# SLES does not install Fedora pathfix.py at /usr/bin/pathfix.py.
+sed -i '1s|^#!.*|#!/usr/bin/python3.11|' \
+    mlx-mkbfb bfperf_pmc bfsbdump bftraining_results
+%else
 pathfix.py -pni "%{__python3} %{py3_shbang_opts}" mlx-mkbfb
+%endif
 
 %build
 exit 0
@@ -112,6 +128,11 @@ install -p 80-bfrtc-poll.preset %{buildroot}%{_presetdir}/
 %global fwupdquirkdir %{buildroot}%{_datadir}/fwupd/quirks.d
 install -p -d %{fwupdquirkdir}
 install -p mlx-uefi.quirk %{fwupdquirkdir}/
+
+%if 0%{?sle_version} == 150700 && !0%{?is_opensuse}
+%pre
+%systemd_pre bfvcheck.service bfup.service bfrtc-poll.timer
+%endif
 
 %post
 %systemd_post bfvcheck.service
