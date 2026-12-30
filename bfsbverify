@@ -955,7 +955,11 @@ else
     bl32keycert=${bfbdir}/dump-bl32-key-cert-v${version}
     bl32key=${tmpdir}/bl32key.der
     bl32cert=${bfbdir}/dump-bl32-cert-v${version}
-    bl32=${bfbdir}/dump-bl32-v0
+    bl32=${bfbdir}/dump-bl32-v${version}
+    # Older boot streams packaged OP-TEE as a shared image.
+    if [ ! -f "$bl32" ]; then
+        bl32=${bfbdir}/dump-bl32-v0
+    fi
 
     rm -f $bl32key
 
