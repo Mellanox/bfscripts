@@ -101,7 +101,9 @@ boot_cleanall()
 
     # First check whether boot order array variable is present and has
     # boot options
-    boot_order=$(efibootmgr | grep BootOrder)
+    # Read into a variable first: in a pipeline, a failed read would be ignored.
+    boot_entries=$(efibootmgr)
+    boot_order=$(printf '%s\n' "$boot_entries" | grep BootOrder || true)
     if [ "$(echo "$boot_order" | cut -f1 -d':')" = "BootOrder" ]; then
         options=$(echo "$boot_order" | cut -f2 -d':' | sed -e 's/,/ /g')
         if [ -n "$options" ]; then
@@ -116,7 +118,8 @@ boot_cleanall()
     # boot order array. Those entries might be installed after firmware
     # recovery. Boot entries are formatted as BootXXXX where XXXX refer
     # to an hexadecimal number. Thus extract that number only.
-    options=$(efibootmgr | grep -F "*" | cut -f1 -d'*' | cut -c5-)
+    boot_entries=$(efibootmgr)
+    options=$(printf '%s\n' "$boot_entries" | grep -F "*" | cut -f1 -d'*' | cut -c5-)
     # Check whether extra boot entries exist.
     if [ -n "$options" ]; then
         # Clear boot options
