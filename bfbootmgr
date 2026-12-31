@@ -101,7 +101,7 @@ boot_cleanall()
 
     # First check whether boot order array variable is present and has
     # boot options
-    boot_order=$(efibootmgr | grep BootOrder)
+    boot_order=$(efibootmgr | grep BootOrder || true)
     if [ "$(echo "$boot_order" | cut -f1 -d':')" = "BootOrder" ]; then
         options=$(echo "$boot_order" | cut -f2 -d':' | sed -e 's/,/ /g')
         if [ -n "$options" ]; then
